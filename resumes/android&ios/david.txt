@@ -1,0 +1,16 @@
+I am a senior software engineer with over 10 years of experience, specializing in mobile app development using Kotlin for android and Swift for ios.
+Generate resume summary, work experience and professional tech stack list for me.
+
+every company experience includes one brief about the project your worked at that company and 6 or 7 bullets which mention following tech stacks.
+```
+Uber(01/2023 - now):
+
+NBME - National Board of Medical Examiners(01/2019 - 12/2022):
+
+Firstsource(06/2014 - 12/2018):
+```
+generate sentences looks natural, professional and easy to read
+need to mention enough tech stacks based on terms for working at each company so that present senior level experience
+It is not preferred that include same words over 3 times such as enhance, integrate, developed...
+Don't mention any quantity, just includes "significantly", "a lot" or other similar words
+each bullets need to include about 25 words and includes tech stacks
