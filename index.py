@@ -5,8 +5,12 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
 # Hardcoded search text and target URL
-SEARCH_TEXT = "linkedin.com/in/steven-han-lee"
-HYPERLINK_URL = "https://www.linkedin.com/in/steven-han-lee"
+SEARCH_TEXT = "linkedin.com/in/kelvin-g-0b1a676"
+HYPERLINK_URL = "https://www.linkedin.com/in/kelvin-g-0b1a676"
+
+# If the text is already hyperlinked, replace with this text + URL instead
+REPLACE_TEXT = "linkedin.com/in/kevin-g-0b1a676"
+REPLACE_URL = "https://www.linkedin.com/in/kevin-g-0b1a676"
 
 
 def make_hyperlink_element(paragraph, text, url):
@@ -30,6 +34,59 @@ def make_hyperlink_element(paragraph, text, url):
     run.append(t)
     hyperlink.append(run)
     return hyperlink
+
+
+def get_hyperlink_text(hyperlink_elem):
+    """Extract the full display text from a w:hyperlink element."""
+    return "".join(
+        t.text or ""
+        for t in hyperlink_elem.iter(qn("w:t"))
+    )
+
+
+def replace_existing_hyperlink(paragraph, search_text, new_text, new_url):
+    """
+    If search_text is found inside an existing w:hyperlink in this paragraph,
+    replace the hyperlink's display text with new_text and its URL with new_url.
+    Returns True if any replacement was made.
+    """
+    replaced = False
+    for hyperlink in paragraph._element.findall(f".//{qn('w:hyperlink')}"):
+        display_text = get_hyperlink_text(hyperlink)
+        if search_text not in display_text:
+            continue
+
+        # Update the relationship URL
+        r_id = hyperlink.get(qn("r:id"))
+        if r_id:
+            # Overwrite the existing relationship target
+            rel = paragraph.part.rels.get(r_id)
+            if rel:
+                # python-docx doesn't expose a direct setter, so we patch the XML
+                rel._target = new_url
+
+        # Replace all w:t text nodes inside the hyperlink
+        # Strategy: clear all runs, insert one clean run with new_text
+        for run_elem in hyperlink.findall(qn("w:r")):
+            hyperlink.remove(run_elem)
+
+        new_run = OxmlElement("w:r")
+        rPr = OxmlElement("w:rPr")
+        rStyle = OxmlElement("w:rStyle")
+        rStyle.set(qn("w:val"), "Hyperlink")
+        rPr.append(rStyle)
+        new_run.append(rPr)
+
+        t = OxmlElement("w:t")
+        t.text = new_text
+        if new_text and (new_text[0] == " " or new_text[-1] == " "):
+            t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        new_run.append(t)
+        hyperlink.append(new_run)
+
+        replaced = True
+
+    return replaced
 
 
 def consolidate_runs(paragraph, search_text):
@@ -62,7 +119,19 @@ def consolidate_runs(paragraph, search_text):
             runs[i]._element.getparent().remove(runs[i]._element)
 
 
-def replace_with_hyperlink(paragraph, search_text, url):
+def replace_with_hyperlink(paragraph, search_text, url, replace_text, replace_url):
+    """
+    If search_text is already inside a hyperlink → replace its text + URL.
+    Otherwise, wrap the plain text occurrence with a new hyperlink.
+    """
+    # Check for existing hyperlink first
+    already_linked = replace_existing_hyperlink(
+        paragraph, search_text, replace_text, replace_url
+    )
+    if already_linked:
+        return
+
+    # Not already linked — wrap the plain text as before
     consolidate_runs(paragraph, search_text)
     runs_to_process = [run for run in paragraph.runs if search_text in run.text]
     for run in runs_to_process:
@@ -93,46 +162,29 @@ def replace_with_hyperlink(paragraph, search_text, url):
                 idx += 1
 
 
-def print_runs(file_path):
-    doc = Document(file_path)
-    print(f"\n=== {file_path} ===")
-    for i, paragraph in enumerate(doc.paragraphs):
-        for j, run in enumerate(paragraph.runs):
-            if run.text.strip():
-                print(f"  para[{i}] run[{j}]: {repr(run.text)}")
-    for ti, table in enumerate(doc.tables):
-        for ri, row in enumerate(table.rows):
-            for ci, cell in enumerate(row.cells):
-                for pi, paragraph in enumerate(cell.paragraphs):
-                    for j, run in enumerate(paragraph.runs):
-                        if run.text.strip():
-                            print(f"  table[{ti}] row[{ri}] cell[{ci}] para[{pi}] run[{j}]: {repr(run.text)}")
-
-
-def process_docx(file_path, search_text, url):
+def process_docx(file_path, search_text, url, replace_text, replace_url):
     doc = Document(file_path)
 
     for paragraph in doc.paragraphs:
-        replace_with_hyperlink(paragraph, search_text, url)
+        replace_with_hyperlink(paragraph, search_text, url, replace_text, replace_url)
 
     for table in doc.tables:
         for row in table.rows:
             for cell in row.cells:
                 for paragraph in cell.paragraphs:
-                    replace_with_hyperlink(paragraph, search_text, url)
+                    replace_with_hyperlink(paragraph, search_text, url, replace_text, replace_url)
 
     doc.save(file_path)
 
 
-def process_folder(root_folder, search_text, url):
+def process_folder(root_folder, search_text, url, replace_text, replace_url):
     for root, _, files in os.walk(root_folder):
         for file in files:
             if file.startswith("~$"):
                 continue
             if file.endswith(".docx"):
                 file_path = os.path.join(root, file)
-                # print_runs(file_path)
-                process_docx(file_path, search_text, url)
+                process_docx(file_path, search_text, url, replace_text, replace_url)
 
 
 # Usage
@@ -140,4 +192,6 @@ process_folder(
     root_folder="resumes/",
     search_text=SEARCH_TEXT,
     url=HYPERLINK_URL,
+    replace_text=REPLACE_TEXT,
+    replace_url=REPLACE_URL,
 )
